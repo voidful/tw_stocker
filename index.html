@@ -156,7 +156,32 @@
       font-size: 0.86rem;
     }
 
-    .table-wrap { overflow-x: auto; }
+    .table-wrap { overflow: auto; max-height: min(52vh, 30rem); }
+    thead th { position: sticky; top: 0; z-index: 1; background: var(--paper); }
+    .catalog-nav { display: flex; gap: 10px; padding: 10px 18px; align-items: center; flex-wrap: wrap; }
+    .catalog-nav .result-count { padding: 0; margin-right: auto; }
+    .catalog-nav button, .preview-download {
+      font: inherit; font-weight: 650; padding: 8px 12px; font-size: 0.85rem;
+      border: 1px solid var(--line); color: var(--accent); background: var(--paper);
+      border-radius: 10px; cursor: pointer; text-decoration: none;
+    }
+    .preview-download { display: inline-block; margin-top: 10px; }
+    .catalog-nav button:disabled { color: var(--muted); opacity: .65; cursor: default; }
+    :is(a,button):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .preview { scroll-margin-top: 1rem; }
+    #preview-title:focus { outline: none; }
+    .message { overflow-wrap: anywhere; }
+    .stat, .preview-head > * { min-width: 0; }
+    .stat-value { font-variant-numeric: tabular-nums; }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        color-scheme: dark; --ink: #e5f2eb; --muted: #a6beb1; --paper: #0d1b18;
+        --panel: #162722; --line: #30443e; --accent: #6ee7b7; --accent-soft: #173e34; --blue: #a1c4ff;
+      }
+      .shell :is(.stat,.panel) { border-color: var(--line); }
+      .shell :is(input,select,.chart-wrap) { background: var(--paper); }
+      .shell .chip { color: var(--ink); }
+    }
     table { width: 100%; border-collapse: collapse; }
     th, td { padding: 13px 20px; border-top: 1px solid var(--line); text-align: left; white-space: nowrap; }
     th { color: var(--muted); font-size: 0.72rem; letter-spacing: 0.07em; text-transform: uppercase; }
@@ -200,7 +225,40 @@
       .stats { grid-template-columns: repeat(2, 1fr); }
       .toolbar, .preview-head { flex-direction: column; }
       .latest { justify-content: start; }
-      th, td { padding-inline: 14px; }
+      th, td { padding-inline: 12px; }
+      .stat { padding: 14px; min-height: 94px; }
+      .stat-value { font-size: clamp(1rem, 4.4vw, 1.65rem); }
+      .catalog-nav { padding: 8px 14px; }
+      .catalog-nav .result-count { flex-basis: 100%; }
+      .preview { padding: 14px; }
+      .chart-wrap { padding: 6px; }
+      .ticker-button, .raw-link { display: inline-flex; align-items: center; min-height: 32px; }
+      .chip { overflow-wrap: anywhere; }
+    }
+    @media (max-width: 620px) {
+      .table-wrap { max-height: 24rem; }
+      thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      table, tbody { display: block; }
+      tbody tr {
+        display: grid;
+        padding: 8px 14px 12px;
+        border-top: 1px solid var(--line);
+        grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+        gap: 4px 10px;
+        align-items: center;
+      }
+      tbody td { border: 0; padding: 0; font-size: .8rem; }
+      td:first-child { font-size: 1rem; }
+      td:nth-child(3) { text-align: right; }
+      td:nth-child(3)::after { content: " 筆"; }
+      td:nth-child(4), td:nth-child(5), td:nth-child(6) { color: var(--muted); font-size: .74rem; }
+      td:nth-child(4) { grid-column: 1; grid-row: 2; }
+      td:nth-child(4)::before { content: "起　"; }
+      td:nth-child(5) { grid-column: 1; grid-row: 3; }
+      td:nth-child(5)::before { content: "迄　"; }
+      td:nth-child(6) { grid-column: 2; grid-row: 2 / 4; justify-self: end; }
+      td:last-child { grid-column: 3; grid-row: 2 / 4; justify-self: end; }
+      .raw-link { padding-inline: 10px; border: 1px solid var(--line); border-radius: 8px; }
     }
   </style>
 </head>
@@ -230,7 +288,11 @@
           <option value="daily">日資料</option>
         </select>
       </div>
-      <div class="result-count" id="result-count">正在載入 manifest…</div>
+      <div class="catalog-nav">
+        <div class="result-count" id="result-count" role="status">正在載入 manifest…</div>
+        <button type="button" id="previous-page" hidden>上一頁</button>
+        <button type="button" id="next-page" hidden>下一頁</button>
+      </div>
       <div class="table-wrap">
         <table>
           <thead><tr><th id="catalog-title">代號</th><th>頻率</th><th>筆數</th><th>開始</th><th>結束</th><th>大小</th><th>檔案</th></tr></thead>
@@ -242,8 +304,9 @@
     <section class="panel preview" aria-labelledby="preview-title">
       <div class="preview-head">
         <div>
-          <h2 id="preview-title">資料預覽</h2>
-          <div class="preview-meta" id="preview-meta">從上方選擇一個代號</div>
+          <h2 id="preview-title" tabindex="-1">資料預覽</h2>
+          <div class="preview-meta" id="preview-meta" role="status">從上方選擇一個代號</div>
+          <a id="download" class="preview-download" download hidden>下載 CSV</a>
         </div>
         <div class="latest" id="latest"></div>
       </div>
@@ -259,7 +322,9 @@
   </main>
 
   <script>
-    const state = { manifest: null, selected: null, points: [] };
+    const state = { manifest: null, points: [], page: 0, request: null };
+    const pageSize = 100;
+    const normalize = value => value.normalize('NFKC').trim().toUpperCase();
     const number = new Intl.NumberFormat('zh-TW');
     const compact = new Intl.NumberFormat('zh-TW', { notation: 'compact', maximumFractionDigits: 1 });
 
@@ -278,13 +343,23 @@
       return td;
     }
 
-    function renderCatalog() {
-      const query = document.querySelector('#search').value.trim().toUpperCase();
+    function renderCatalog(page = 0) {
+      if (!state.manifest) return;
+      const query = normalize(document.querySelector('#search').value);
       const frequency = document.querySelector('#frequency').value;
       const matches = state.manifest.files.filter(item =>
         item.ticker.includes(query) && (frequency === 'all' || item.frequency === frequency)
       );
-      const visible = matches.slice(0, 100);
+      const pages = Math.ceil(matches.length / pageSize);
+      state.page = Math.max(0, Math.min(page, pages - 1));
+      const start = state.page * pageSize;
+      const visible = matches.slice(start, start + pageSize);
+      const prev = document.querySelector('#previous-page');
+      const next = document.querySelector('#next-page');
+      prev.hidden = next.hidden = pages <= 1;
+      prev.disabled = !state.page;
+      next.disabled = state.page + 1 >= pages;
+      document.querySelector('.table-wrap').scrollTo(0, 0);
       const body = document.querySelector('#catalog');
       body.replaceChildren();
 
@@ -295,7 +370,11 @@
         button.className = 'ticker-button';
         button.type = 'button';
         button.textContent = item.ticker;
-        button.addEventListener('click', () => loadTicker(item));
+        button.addEventListener('click', () => {
+          if (location.hash !== '#' + item.ticker) history.pushState(null, '', '#' + item.ticker);
+          loadTicker(item);
+          document.querySelector('#preview-title').focus();
+        });
         tickerCell.appendChild(button);
         row.appendChild(tickerCell);
         cell(row, item.frequency === 'daily' ? '日' : '盤中');
@@ -307,14 +386,15 @@
         const link = document.createElement('a');
         link.className = 'raw-link';
         link.href = item.path;
-        link.textContent = 'CSV ↗';
+        link.textContent = 'CSV ↓';
+        link.setAttribute('aria-label', `下載 ${item.ticker} CSV`);
         link.setAttribute('download', '');
         linkCell.appendChild(link);
         row.appendChild(linkCell);
         body.appendChild(row);
       });
 
-      const suffix = matches.length > visible.length ? `，目前顯示前 ${visible.length} 筆` : '';
+      const suffix = pages > 1 ? ` · 第 ${state.page + 1} / ${pages} 頁` : !pages ? '，請修改代號或頻率' : '';
       document.querySelector('#result-count').textContent = `${number.format(matches.length)} 個檔案${suffix}`;
     }
 
@@ -324,18 +404,35 @@
       const start = Math.max(1, lines.length - 240);
       return lines.slice(start).map(line => {
         const values = line.split(',');
-        const row = Object.fromEntries(headers.map((name, index) => [name, values[index]]));
+        const row = Object.fromEntries(headers.map((name, index) => [name, values[index]?.trim()]));
+        const numeric = key => row[key] ? Number(row[key]) : NaN;
         return {
           time: row.Datetime || row.Date,
-          open: Number(row.Open), high: Number(row.High), low: Number(row.Low),
-          close: Number(row.Close), volume: Number(row.Volume)
+          open: numeric('Open'), high: numeric('High'), low: numeric('Low'),
+          close: numeric('Close'), volume: numeric('Volume')
         };
-      }).filter(point => point.time && Number.isFinite(point.close));
+      }).filter(point => point.time && Number.isFinite(point.close) && Number.isFinite(point.volume));
     }
 
     async function loadTicker(item) {
-      state.selected = item;
-      location.hash = item.ticker;
+      state.request?.abort();
+      const request = new AbortController();
+      state.request = request;
+      state.points = [];
+      const download = document.querySelector('#download');
+      download.hidden = !item;
+      if (!item) {
+        document.querySelector('#preview-title').textContent = '資料預覽';
+        document.querySelector('#preview-meta').textContent = location.hash ? '找不到指定代號' : '從上方選擇一個代號';
+        document.querySelector('#latest').replaceChildren();
+        document.querySelector('#chart').hidden = true;
+        const empty = document.querySelector('#chart-message');
+        empty.hidden = false;
+        empty.textContent = '選擇代號後，這裡會顯示最近 240 筆收盤價與成交量。';
+        return;
+      }
+      download.href = item.path;
+      download.textContent = `下載 ${item.ticker} CSV · ${bytes(item.bytes)}`;
       document.querySelector('#preview-title').textContent = item.ticker;
       document.querySelector('#preview-meta').textContent = `載入 ${item.path}…`;
       document.querySelector('#latest').replaceChildren();
@@ -345,19 +442,22 @@
       message.textContent = '正在讀取 CSV…';
 
       try {
-        const response = await fetch(item.path);
+        const response = await fetch(item.path, { signal: request.signal });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        state.points = parseCSV(await response.text());
+        const text = await response.text();
+        if (request.signal.aborted) return;
+        state.points = parseCSV(text);
         if (!state.points.length) throw new Error('沒有可繪製的資料列');
         const latest = state.points.at(-1);
         document.querySelector('#preview-meta').textContent =
           `${item.frequency === 'daily' ? '日資料' : '盤中資料'} · ${number.format(item.records)} 筆 · 顯示最後 ${state.points.length} 筆`;
+        const price = v => Number.isFinite(v) ? v.toLocaleString('zh-TW') : '—';
         const labels = [
           `時間 ${latest.time}`,
-          `開 ${latest.open.toLocaleString('zh-TW')}`,
-          `高 ${latest.high.toLocaleString('zh-TW')}`,
-          `低 ${latest.low.toLocaleString('zh-TW')}`,
-          `收 ${latest.close.toLocaleString('zh-TW')}`,
+          `開 ${price(latest.open)}`,
+          `高 ${price(latest.high)}`,
+          `低 ${price(latest.low)}`,
+          `收 ${price(latest.close)}`,
           `量 ${compact.format(latest.volume)}`
         ];
         const latestBox = document.querySelector('#latest');
@@ -371,6 +471,8 @@
         document.querySelector('#chart').hidden = false;
         drawChart();
       } catch (error) {
+        if (request.signal.aborted) return;
+        document.querySelector('#preview-meta').textContent = '預覽失敗，請重新選擇代號再試。';
         message.hidden = false;
         message.textContent = `無法載入 ${item.path}：${error.message}`;
       }
@@ -402,8 +504,9 @@
 
       ctx.clearRect(0, 0, width, height);
       ctx.font = '12px ui-sans-serif, system-ui';
-      ctx.strokeStyle = '#e5ebe6';
-      ctx.fillStyle = '#738078';
+      const theme = getComputedStyle(document.documentElement);
+      ctx.strokeStyle = theme.getPropertyValue('--line');
+      ctx.fillStyle = theme.getPropertyValue('--muted');
       ctx.lineWidth = 1;
       for (let i = 0; i <= 4; i += 1) {
         const value = max - (max - min) * i / 4;
@@ -413,29 +516,37 @@
       }
 
       const barWidth = Math.max(1, (width - pad.left - pad.right) / state.points.length * 0.72);
-      ctx.fillStyle = 'rgba(29, 78, 216, 0.22)';
+      ctx.fillStyle = theme.getPropertyValue('--blue');
+      ctx.globalAlpha = .45;
       state.points.forEach((point, index) => {
         const barHeight = (height - volumeTop - pad.bottom) * point.volume / maxVolume;
         ctx.fillRect(x(index) - barWidth / 2, height - pad.bottom - barHeight, barWidth, barHeight);
       });
 
+      ctx.globalAlpha = 1;
       ctx.beginPath();
       state.points.forEach((point, index) => {
         if (index === 0) ctx.moveTo(x(index), y(point.close));
         else ctx.lineTo(x(index), y(point.close));
       });
-      ctx.strokeStyle = '#087f5b';
+      ctx.strokeStyle = theme.getPropertyValue('--accent');
       ctx.lineWidth = 2;
       ctx.lineJoin = 'round';
       ctx.stroke();
 
-      ctx.fillStyle = '#738078';
+      ctx.fillStyle = theme.getPropertyValue('--muted');
       ctx.fillText('成交量', 4, volumeTop + 12);
       ctx.textAlign = 'left';
       ctx.fillText(state.points[0].time.slice(0, 10), pad.left, height - 4);
       ctx.textAlign = 'right';
       ctx.fillText(state.points.at(-1).time.slice(0, 10), width - pad.right, height - 4);
       ctx.textAlign = 'left';
+    }
+
+    function restorePreview() {
+      if (!state.manifest) return;
+      const ticker = normalize(location.hash.slice(1));
+      loadTicker(state.manifest.files.find(file => file.ticker === ticker));
     }
 
     async function init() {
@@ -448,18 +559,26 @@
         document.querySelector('#archive-size').textContent = bytes(state.manifest.total_bytes);
         document.querySelector('#data-through').textContent = state.manifest.date_range.end;
         renderCatalog();
-        const ticker = location.hash.slice(1).toUpperCase();
-        const item = state.manifest.files.find(file => file.ticker === ticker);
-        if (item) loadTicker(item);
+        restorePreview();
       } catch (error) {
         document.querySelector('#result-count').textContent =
           `無法載入 data/manifest.json：${error.message}。本機預覽請使用 HTTP server。`;
       }
     }
 
-    document.querySelector('#search').addEventListener('input', renderCatalog);
-    document.querySelector('#frequency').addEventListener('change', renderCatalog);
+    document.querySelector('#search').addEventListener('input', () => renderCatalog());
+    document.querySelector('#frequency').addEventListener('change', () => renderCatalog());
+    document.querySelector('#previous-page').addEventListener('click', () => renderCatalog(state.page - 1));
+    document.querySelector('#next-page').addEventListener('click', () => renderCatalog(state.page + 1));
+    document.querySelector('#search').addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.isComposing || !state.manifest) return;
+      const code = normalize(event.currentTarget.value);
+      const button = Array.from(document.querySelectorAll('.ticker-button')).find(b => b.textContent === code);
+      if (button) button.click();
+    });
+    window.addEventListener('hashchange', restorePreview);
     window.addEventListener('resize', drawChart);
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawChart);
     init();
   </script>
 </body>

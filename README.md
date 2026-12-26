@@ -29,10 +29,10 @@ Datetime,Open,High,Low,Close,Volume,Dividends,Stock Splits[,Capital Gains]
 
 ## 使用資料
 
-直接下載單一代號：
+直接下載單一代號到目前資料夾。在瀏覽器也可搜尋全形或半形代號，按 Enter 預覽，或用 [0050 的固定連結](https://voidful.github.io/tw_stocker/#0050)開啟。
 
 ```bash
-curl -LO https://raw.githubusercontent.com/voidful/tw_stocker/main/data/0050.csv
+curl -fLO https://raw.githubusercontent.com/voidful/tw_stocker/main/data/0050.csv
 ```
 
 Python 標準函式庫讀取：
@@ -40,11 +40,12 @@ Python 標準函式庫讀取：
 ```python
 import csv
 
-with open("data/0050.csv", newline="", encoding="utf-8") as file:
-    rows = list(csv.DictReader(file))
+with open("0050.csv", newline="", encoding="utf-8") as file:
+    first = next(csv.DictReader(file))
+    print(first.get("Datetime") or first["Date"], first["Close"], first["Volume"])
 ```
 
-重建或檢查資料目錄：
+若已取得完整倉庫，檔案位於 `data/0050.csv`。以下指令在倉庫根目錄執行。
 
 ```bash
 python scripts/build_catalog.py
