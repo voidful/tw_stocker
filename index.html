@@ -260,6 +260,17 @@
       td:last-child { grid-column: 3; grid-row: 2 / 4; justify-self: end; }
       .raw-link { padding-inline: 10px; border: 1px solid var(--line); border-radius: 8px; }
     }
+    #quality:not(:empty) {
+      margin: 12px 0 18px;
+      padding: 12px 14px;
+      font-size: .91rem;
+      line-height: 1.65;
+      background: var(--accent-soft);
+      border-left: 4px solid var(--accent);
+      overflow-wrap: anywhere;
+    }
+    #quality.warn { border-color: #ba7614; }
+    .audit-link { color: var(--accent); }
   </style>
 </head>
 <body>
@@ -310,6 +321,7 @@
         </div>
         <div class="latest" id="latest"></div>
       </div>
+      <div id="quality" role="status"></div>
       <div class="chart-wrap">
         <div class="message" id="chart-message">選擇代號後，這裡會顯示最近 240 筆收盤價與成交量。</div>
         <canvas id="chart" hidden aria-label="近期收盤價與成交量圖"></canvas>
@@ -317,7 +329,7 @@
     </section>
 
     <footer>
-      頁面直接讀取 repo 內的 CSV，不呼叫外部服務。資料可能有延遲、缺漏或來源端修正；請自行核對授權、正確性與適用性。
+      直接讀取原始 CSV。時間戳可能重複，同一時間的收盤值也可能不同。請查閱<a href="data/quality.json" class="audit-link">逐檔檢查結果</a>，使用前核對授權、正確性與適用性。
     </footer>
   </main>
 
@@ -414,6 +426,39 @@
       }).filter(point => point.time && Number.isFinite(point.close) && Number.isFinite(point.volume));
     }
 
+    let qualityRequest;
+    async function showQuality(item, signal) {
+      const notice = document.querySelector('#quality');
+      try {
+        if (!qualityRequest) {
+          qualityRequest = fetch('data/quality.json').then(response => {
+            if (!response.ok) throw new Error('missing report');
+            return response.json();
+          });
+        }
+        const report = await qualityRequest;
+        if (signal.aborted) return;
+        const row = report.files[item.ticker];
+        if (!row || row.sha256 !== item.sha256 || row.records !== item.records) {
+          throw new Error('stale report');
+        }
+        const summary = [
+          `全檔共 ${number.format(row.unique_timestamps)} 個不同時間點。`,
+          `其中 ${number.format(row.repeated_timestamps)} 個時間點有重複列，`,
+          `${number.format(row.conflicting_close)} 個時間點的收盤值不一致。`
+        ];
+        if (row.missing_close) summary.push(`${number.format(row.missing_close)} 列缺少有效收盤值。`);
+        if (row.repeated_timestamps) summary.push('原始列均保留，匯入前請核對時間與價格。');
+        notice.textContent = summary.join('');
+        notice.classList.toggle('warn', Boolean(row.conflicting_close || row.missing_close));
+      } catch {
+        if (signal.aborted) return;
+        qualityRequest = null;
+        notice.classList.add('warn');
+        notice.textContent = '未取得與這份 CSV 清單相符的檢查結果。下載後請核對重複時間與價格。';
+      }
+    }
+
     async function loadTicker(item) {
       state.request?.abort();
       const request = new AbortController();
@@ -421,6 +466,9 @@
       state.points = [];
       const download = document.querySelector('#download');
       download.hidden = !item;
+      const quality = document.querySelector('#quality');
+      quality.textContent = '';
+      quality.classList.remove('warn');
       if (!item) {
         document.querySelector('#preview-title').textContent = '資料預覽';
         document.querySelector('#preview-meta').textContent = location.hash ? '找不到指定代號' : '從上方選擇一個代號';
@@ -439,6 +487,13 @@
       document.querySelector('#chart').hidden = true;
       const message = document.querySelector('#chart-message');
       message.hidden = false;
+      if (item.records === 0) {
+        document.querySelector('#preview-meta').textContent = '0 筆資料';
+        quality.textContent = '這份 CSV 只有欄名，沒有行情紀錄。';
+        message.textContent = '沒有可預覽的資料，請選擇其他代號。';
+        return;
+      }
+      showQuality(item, request.signal);
       message.textContent = '正在讀取 CSV…';
 
       try {
@@ -450,7 +505,7 @@
         if (!state.points.length) throw new Error('沒有可繪製的資料列');
         const latest = state.points.at(-1);
         document.querySelector('#preview-meta').textContent =
-          `${item.frequency === 'daily' ? '日資料' : '盤中資料'} · ${number.format(item.records)} 筆 · 顯示最後 ${state.points.length} 筆`;
+          `${item.frequency === 'daily' ? '日資料' : '盤中資料'} · ${number.format(item.records)} 筆 · 顯示最後 ${state.points.length} 筆可繪製的原始列`;
         const price = v => Number.isFinite(v) ? v.toLocaleString('zh-TW') : '—';
         const labels = [
           `時間 ${latest.time}`,

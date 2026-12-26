@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths:
       - 'data/**'
-      - 'scripts/build_catalog.py'
+      - 'scripts/*.py'
+      - 'tests/**'
       - '.github/workflows/validate_data.yml'
   pull_request:
     paths:
       - 'data/**'
-      - 'scripts/build_catalog.py'
+      - 'scripts/*.py'
+      - 'tests/**'
       - '.github/workflows/validate_data.yml'
   workflow_dispatch:
 
@@ -32,3 +34,8 @@ jobs:
 
       - name: Validate CSV files and manifest
         run: python scripts/build_catalog.py --check
+
+      - name: Check timestamps and reported conflicts
+        run: |
+          python -m unittest discover -s tests -v
+          python scripts/audit_timestamps.py --check
