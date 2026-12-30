@@ -4,6 +4,8 @@
 
 資料瀏覽器：[https://voidful.github.io/tw_stocker/](https://voidful.github.io/tw_stocker/)
 
+[測試](tests) · [網頁原始檔](index.html)
+
 ## 內容
 
 - `data/*.csv`：以股票／ETF 代號分檔的 OHLCV 資料。
